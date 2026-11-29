@@ -285,15 +285,16 @@ def prompt_folder_preview_confirmation(
 
     while True:
         try:
-            choice = input(prompt_label).strip()
+            choice = input(prompt_label)
         except (KeyboardInterrupt, EOFError):
             print("\nCancelled.")
             return False
 
-        if not choice:
+        if choice is None or not choice.strip():
             return False
 
-        choice_lower = choice.lower()
+        choice_clean = choice.strip()
+        choice_lower = choice_clean.lower()
         if choice_lower in ("y", "yes"):
             return True
         if choice_lower in ("n", "no", "c", "cancel", "q", "quit"):
@@ -301,12 +302,10 @@ def prompt_folder_preview_confirmation(
 
         # Inspect folder by number or name
         selected_folder = None
-        if choice.isdigit():
-            idx_val = int(choice)
-            if 1 <= idx_val <= len(sorted_folders):
-                selected_folder = sorted_folders[idx_val - 1]
-        elif choice in by_folder:
-            selected_folder = choice
+        if choice.strip().isdigit() and 1 <= int(choice.strip()) <= len(sorted_folders):
+            selected_folder = sorted_folders[int(choice.strip()) - 1]
+        elif choice_clean in by_folder:
+            selected_folder = choice_clean
 
         if selected_folder:
             fmoves = by_folder[selected_folder]

@@ -74,6 +74,16 @@ def test_format_folder_preview_and_prompt(capsys):
         confirmed_no = prompt_folder_preview_confirmation(moves, Path("/tmp/demo"), "heuristic", is_explicit_apply=False)
         assert confirmed_no is False
 
+    # Test prompt confirmation with empty input
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr("builtins.input", lambda _: "")
+        assert prompt_folder_preview_confirmation(moves, Path("/tmp/demo"), "heuristic") is False
+
+    # Test prompt confirmation with whitespace-only input
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr("builtins.input", lambda _: "   ")
+        assert prompt_folder_preview_confirmation(moves, Path("/tmp/demo"), "heuristic") is False
+
 
 def test_self_check():
     assert self_check() is True
