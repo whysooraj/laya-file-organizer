@@ -8,6 +8,7 @@ Categorizes files, manages transactions with rollback, and offers interactive te
 from __future__ import annotations
 
 import argparse
+import collections
 import contextlib
 import datetime
 import hashlib
@@ -213,6 +214,117 @@ def format_table(headers: list[str], rows: list[list[str]], alignments: list[str
         lines.append(format_row(full_row[:num_cols]))
     lines.append(make_border("└", "┴", "┘"))
     return "\n".join(lines)
+
+
+def format_folder_preview(
+    planned_moves: list[PlannedMove],
+    base_path: Path | None = None,
+) -> tuple[str, str, dict[str, list[PlannedMove]], list[str]]:
+    """Builds a visual folder-by-folder preview table and destination tree."""
+    by_folder: dict[str, list[PlannedMove]] = collections.defaultdict(list)
+    for m in planned_moves:
+        if base_path:
+            try:
+                rel = m.destination.parent.relative_to(base_path)
+                folder_key = str(rel)
+            except ValueError:
+                folder_key = m.category or m.destination.parent.name
+        else:
+            folder_key = m.category or m.destination.parent.name
+        by_folder[folder_key].append(m)
+
+    sorted_folders = sorted(by_folder.keys())
+
+    # Build Folder Summary Table
+    table_headers = ["#", "Destination Folder", "Files", "Sample Files"]
+    table_rows = []
+    for f_idx, folder in enumerate(sorted_folders, 1):
+        fmoves = by_folder[folder]
+        samples = ", ".join(m.source.name for m in fmoves[:3])
+        if len(fmoves) > 3:
+            samples += f" (+{len(fmoves) - 3} more)"
+        table_rows.append([str(f_idx), f"📁 {folder}", str(len(fmoves)), samples])
+
+    summary_table = format_table(table_headers, table_rows, ["right", "left", "right", "left"])
+
+    # Build Tree representation
+    tree_lines = []
+    for f_idx, folder in enumerate(sorted_folders, 1):
+        fmoves = by_folder[folder]
+        count_str = f"{len(fmoves)} file" if len(fmoves) == 1 else f"{len(fmoves)} files"
+        tree_lines.append(f"  [{f_idx}] 📁 {folder}/ ({count_str})")
+        for m_idx, m in enumerate(fmoves):
+            branch = "└── " if m_idx == len(fmoves) - 1 else "├── "
+            conf_str = f"{int(m.confidence * 100)}%" if m.confidence is not None else "100%"
+            tree_lines.append(f"       {branch}{m.source.name}  [Conf: {conf_str} | {m.reason}]")
+
+    return summary_table, "\n".join(tree_lines), by_folder, sorted_folders
+
+
+def prompt_folder_preview_confirmation(
+    planned_moves: list[PlannedMove],
+    target_path: Path,
+    engine_type: str,
+    is_explicit_apply: bool = False,
+) -> bool:
+    """Interactively displays folder-by-folder preview tree/table and prompts user to confirm, cancel, or inspect."""
+    summary_table, tree_text, by_folder, sorted_folders = format_folder_preview(planned_moves, target_path)
+
+    title = "Laya Organize" if is_explicit_apply else "Laya Organize Preview"
+    print(f"\n{title}: {target_path}")
+    print(f"Engine: {engine_type.upper()} | Destination Folders: {len(sorted_folders)} | Files to organize: {len(planned_moves)}\n")
+    print(summary_table)
+    print("\nDestination Tree Preview:")
+    print(tree_text)
+
+    prompt_label = (
+        f"\nExecute organization for {len(planned_moves)} file(s)? [y/N, or folder # to inspect]: "
+        if is_explicit_apply
+        else f"\nApply organization and move {len(planned_moves)} file(s)? [y/N, or folder # to inspect]: "
+    )
+
+    while True:
+        try:
+            choice = input(prompt_label).strip()
+        except (KeyboardInterrupt, EOFError):
+            print("\nCancelled.")
+            return False
+
+        if not choice:
+            return False
+
+        choice_lower = choice.lower()
+        if choice_lower in ("y", "yes"):
+            return True
+        if choice_lower in ("n", "no", "c", "cancel", "q", "quit"):
+            return False
+
+        # Inspect folder by number or name
+        selected_folder = None
+        if choice.isdigit():
+            idx_val = int(choice)
+            if 1 <= idx_val <= len(sorted_folders):
+                selected_folder = sorted_folders[idx_val - 1]
+        elif choice in by_folder:
+            selected_folder = choice
+
+        if selected_folder:
+            fmoves = by_folder[selected_folder]
+            inspect_headers = ["File", "Proposed Destination", "Conf", "Reason"]
+            inspect_rows = [
+                [
+                    m.source.name[:32],
+                    str(m.destination)[:40],
+                    f"{int(m.confidence * 100)}%" if m.confidence is not None else "100%",
+                    m.reason[:36],
+                ]
+                for m in fmoves
+            ]
+            print(f"\n[Inspect 📁 {selected_folder}/ — {len(fmoves)} file(s)]:")
+            print(format_table(inspect_headers, inspect_rows, ["left", "left", "right", "left"]))
+            continue
+
+        print(f"Unrecognized option '{choice}'. Enter 'y' to proceed, 'n' to cancel, or 1-{len(sorted_folders)} to inspect a folder.")
 
 
 def get_compound_extension(path_or_name: Path | str) -> str:
@@ -1936,63 +2048,41 @@ def organize_directory(
     # Execution consent protocol:
     # 1. If dry_run is requested (and apply not set): strictly preview.
     # 2. If apply or auto_confirm is provided:
-    #    - If interactive terminal and not auto_confirm: prompt user once to confirm.
+    #    - If interactive terminal and not auto_confirm: prompt user with folder preview tree/table.
     #    - If non-interactive terminal with apply/auto_confirm: execute.
     # 3. If neither apply nor auto_confirm is provided:
     #    - If non-interactive terminal (scripts, pipes, CI): strictly dry_run preview.
     #      Never treat non-interactive execution as consent to move files!
-    #    - If interactive terminal: display preview and prompt user.
+    #    - If interactive terminal: display folder preview tree/table and prompt user.
     if dry_run and not apply:
         is_dry_run = True
     elif apply or auto_confirm:
         if apply and not auto_confirm and sys.stdin.isatty():
-            table_rows = [
-                [
-                    m.source.name[:32],
-                    f"{m.category}/{m.destination.name}"[:32],
-                    f"{int(m.confidence * 100)}%" if m.confidence is not None else "100%",
-                    m.reason[:36],
-                ]
-                for m in planned_moves
-            ]
-            print(f"\nLaya Organize: {target_path}")
-            print(f"Engine: {engine_type.upper()} | Files to organize: {len(planned_moves)}\n")
-            print(format_table(["File", "Target Destination", "Conf", "Reason"], table_rows, ["left", "left", "right", "left"]))
-            try:
-                confirm = input(f"\nExecute organization for {len(planned_moves)} file(s)? [y/N]: ").strip().lower()
-                if confirm not in ("y", "yes"):
-                    print("Organization cancelled.")
-                    return {"count": 0, "stats": stats, "batch_id": None, "plan": planned_moves}
-            except (KeyboardInterrupt, EOFError):
-                print("\nCancelled.")
+            confirmed = prompt_folder_preview_confirmation(
+                planned_moves=planned_moves,
+                target_path=target_path,
+                engine_type=engine_type,
+                is_explicit_apply=True,
+            )
+            if not confirmed:
+                print("Organization cancelled.")
                 return {"count": 0, "stats": stats, "batch_id": None, "plan": planned_moves}
         is_dry_run = False
     elif not sys.stdin.isatty():
         # Non-interactive without explicit --apply or --yes -> strictly preview!
         is_dry_run = True
     else:
-        # Interactive TTY without apply/auto_confirm: prompt user with preview table
-        table_rows = [
-            [
-                m.source.name[:32],
-                f"{m.category}/{m.destination.name}"[:32],
-                f"{int(m.confidence * 100)}%" if m.confidence is not None else "100%",
-                m.reason[:36],
-            ]
-            for m in planned_moves
-        ]
-        print(f"\nLaya Organize Preview: {target_path}")
-        print(f"Engine: {engine_type.upper()} | Files: {len(planned_moves)}\n")
-        print(format_table(["File", "Proposed Destination", "Conf", "Reason"], table_rows, ["left", "left", "right", "left"]))
-        try:
-            confirm = input(f"\nApply organization and move {len(planned_moves)} file(s)? [y/N]: ").strip().lower()
-            if confirm in ("y", "yes"):
-                is_dry_run = False
-            else:
-                print("Organization cancelled. Pass --apply to execute directly.")
-                return {"count": 0, "stats": stats, "batch_id": None, "plan": planned_moves}
-        except (KeyboardInterrupt, EOFError):
-            print("\nCancelled.")
+        # Interactive TTY without apply/auto_confirm: prompt user with folder preview tree/table
+        confirmed = prompt_folder_preview_confirmation(
+            planned_moves=planned_moves,
+            target_path=target_path,
+            engine_type=engine_type,
+            is_explicit_apply=False,
+        )
+        if confirmed:
+            is_dry_run = False
+        else:
+            print("Organization cancelled. Pass --apply to execute directly.")
             return {"count": 0, "stats": stats, "batch_id": None, "plan": planned_moves}
 
     if is_dry_run:
@@ -2009,18 +2099,12 @@ def organize_directory(
         if json_output:
             print(json.dumps(dry_result, indent=2, default=str))
         else:
+            summary_table, tree_text, _, _ = format_folder_preview(planned_moves, target_path)
             print(f"\nLaya Organize: {target_path} [DRY RUN PREVIEW]")
             print(f"Engine: {engine_type.upper()} | Proposed Moves: {len(planned_moves)}\n")
-            table_rows = [
-                [
-                    m.source.name[:32],
-                    f"{m.category}/{m.destination.name}"[:32],
-                    f"{int(m.confidence * 100)}%" if m.confidence is not None else "100%",
-                    m.reason[:36],
-                ]
-                for m in planned_moves
-            ]
-            print(format_table(["File", "Proposed Destination", "Conf", "Reason"], table_rows, ["left", "left", "right", "left"]))
+            print(summary_table)
+            print("\nDestination Tree Preview:")
+            print(tree_text)
             print("\nDry Run Summary:")
             for cat, count in sorted(stats.items()):
                 print(f"  * {cat:24} : {count:3d} file(s)")

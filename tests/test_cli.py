@@ -6,17 +6,22 @@ import sys
 import tempfile
 from pathlib import Path
 
+import pytest
+
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
 from laya_organizer import (
+    PlannedMove,
     config_subcommand,
     find_duplicates,
+    format_folder_preview,
     format_size,
     format_table,
     inspect_directory,
     load_history,
     organize_directory,
+    prompt_folder_preview_confirmation,
     rollback_last_batch,
     scan_directory,
     self_check,
@@ -38,6 +43,36 @@ def test_format_table():
     assert "Bob" in table
     assert "┌" in table
     assert "└" in table
+
+
+def test_format_folder_preview_and_prompt(capsys):
+    moves = [
+        PlannedMove(Path("/tmp/demo/app.py"), Path("/tmp/demo/Code/app.py"), "Code", 0.95, "Python script", "rule"),
+        PlannedMove(Path("/tmp/demo/invoice.pdf"), Path("/tmp/demo/Financial/invoice.pdf"), "Financial", 0.98, "PDF Invoice", "heuristic"),
+    ]
+    summary_tbl, tree_txt, by_f, sorted_f = format_folder_preview(moves, Path("/tmp/demo"))
+    assert "📁 Code" in summary_tbl
+    assert "📁 Financial" in summary_tbl
+    assert "app.py" in tree_txt
+    assert "invoice.pdf" in tree_txt
+    assert sorted_f == ["Code", "Financial"]
+    assert len(by_f["Code"]) == 1
+
+    # Test prompt confirmation with inspection then yes
+    inputs = iter(["1", "y"])
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr("builtins.input", lambda _: next(inputs))
+        confirmed = prompt_folder_preview_confirmation(moves, Path("/tmp/demo"), "heuristic", is_explicit_apply=False)
+        assert confirmed is True
+        captured = capsys.readouterr()
+        assert "Destination Tree Preview:" in captured.out
+        assert "[Inspect 📁 Code/ — 1 file(s)]:" in captured.out
+
+    # Test prompt confirmation with cancel
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr("builtins.input", lambda _: "n")
+        confirmed_no = prompt_folder_preview_confirmation(moves, Path("/tmp/demo"), "heuristic", is_explicit_apply=False)
+        assert confirmed_no is False
 
 
 def test_self_check():
