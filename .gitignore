@@ -18,3 +18,5 @@ dist/
 build/
 .ds_store
 .wrangler/
+.vercel
+.env*
