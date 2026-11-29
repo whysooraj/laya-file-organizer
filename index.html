@@ -1,0 +1,1430 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Laya — Deterministic Local File Organizer</title>
+  <meta name="description" content="Laya organizes cluttered directories locally in under 35ms with transaction rollback, duplicate detection, and dry-run preview safety. 100% offline.">
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    /* -------------------------------------------------------------------------
+       DESIGN SYSTEM (Scandinavian Functionalism & Utilitarian Desktop Identity)
+       ------------------------------------------------------------------------- */
+    :root {
+      --bg: #f7f8f6;
+      --bg-subtle: #eef1ee;
+      --surface: #ffffff;
+      --surface-elevated: #ffffff;
+      --surface-inset: #f1f4f1;
+      --border: #dce2dc;
+      --border-subtle: #e7ebe7;
+      --border-focus: #244b32;
+      --text: #161c18;
+      --text-muted: #526056;
+      --text-dim: #7b8c80;
+
+      --forest: #2d5a3c;
+      --forest-hover: #22452e;
+      --forest-subtle: rgba(45, 90, 60, 0.08);
+      --forest-border: rgba(45, 90, 60, 0.22);
+      --forest-bright: #3b734e;
+
+      --amber: #c06830;
+      --amber-subtle: rgba(192, 104, 48, 0.08);
+      --amber-border: rgba(192, 104, 48, 0.24);
+
+      --shadow-sm: 0 1px 3px rgba(16, 24, 18, 0.06), 0 1px 2px rgba(16, 24, 18, 0.03);
+      --shadow-md: 0 4px 12px -2px rgba(16, 24, 18, 0.07), 0 2px 4px -1px rgba(16, 24, 18, 0.04);
+      --shadow-canvas: 0 16px 36px -8px rgba(16, 24, 18, 0.12), 0 4px 12px rgba(16, 24, 18, 0.06);
+
+      --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+      --max-w: 1080px;
+      --radius-xs: 4px;
+      --radius-sm: 6px;
+      --radius-md: 10px;
+      --radius-lg: 14px;
+      --radius-full: 9999px;
+    }
+
+    [data-theme="dark"] {
+      --bg: #111513;
+      --bg-subtle: #161b18;
+      --surface: #1a211d;
+      --surface-elevated: #202924;
+      --surface-inset: #141816;
+      --border: #2a362e;
+      --border-subtle: #222c25;
+      --border-focus: #4e8a60;
+      --text: #edf2ee;
+      --text-muted: #98a89d;
+      --text-dim: #67786c;
+
+      --forest: #488b5e;
+      --forest-hover: #5ba472;
+      --forest-subtle: rgba(72, 139, 94, 0.16);
+      --forest-border: rgba(72, 139, 94, 0.32);
+      --forest-bright: #62b57b;
+
+      --amber: #df7e43;
+      --amber-subtle: rgba(223, 126, 67, 0.16);
+      --amber-border: rgba(223, 126, 67, 0.32);
+
+      --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.35);
+      --shadow-md: 0 4px 14px rgba(0, 0, 0, 0.45);
+      --shadow-canvas: 0 16px 36px rgba(0, 0, 0, 0.55);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html {
+      background-color: var(--bg);
+      color: var(--text);
+      font-family: var(--font-sans);
+      font-size: 15px;
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+      transition: background-color 0.2s ease, color 0.2s ease;
+    }
+
+    body {
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow-x: hidden;
+    }
+
+    a {
+      color: inherit;
+      text-decoration: none;
+    }
+
+    .container {
+      width: 100%;
+      max-width: var(--max-w);
+      margin: 0 auto;
+      padding: 0 24px;
+    }
+
+    /* -------------------------------------------------------------------------
+       NAVBAR (Utilitarian Clean Fixed Frame)
+       ------------------------------------------------------------------------- */
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      background: var(--bg);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 0;
+      transition: background 0.2s, border-color 0.2s;
+    }
+
+    .nav-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 44px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 16px;
+      letter-spacing: -0.02em;
+    }
+
+    .brand-icon {
+      width: 28px;
+      height: 28px;
+      border-radius: var(--radius-sm);
+      display: block;
+    }
+
+    .brand-tag {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--forest);
+      background: var(--forest-subtle);
+      border: 1px solid var(--forest-border);
+      padding: 2px 7px;
+      border-radius: var(--radius-xs);
+      letter-spacing: 0;
+    }
+
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 24px;
+      font-size: 13.5px;
+      font-weight: 500;
+      color: var(--text-muted);
+    }
+
+    .nav-links a {
+      transition: color 0.15s;
+    }
+
+    .nav-links a:hover {
+      color: var(--text);
+    }
+
+    .nav-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .theme-toggle {
+      width: 34px;
+      height: 34px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text-muted);
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: border-color 0.15s, color 0.15s;
+    }
+
+    .theme-toggle:hover {
+      color: var(--text);
+      border-color: var(--border-focus);
+    }
+
+    .btn-nav {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 14px;
+      border-radius: var(--radius-sm);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text);
+      font-size: 13px;
+      font-weight: 600;
+      transition: border-color 0.15s, background 0.15s;
+    }
+
+    .btn-nav:hover {
+      border-color: var(--border-focus);
+      background: var(--surface-inset);
+    }
+
+    /* -------------------------------------------------------------------------
+       HERO (Clean Architectural Utility)
+       ------------------------------------------------------------------------- */
+    .hero {
+      padding: 56px 0 40px;
+      text-align: center;
+    }
+
+    .hero-meta-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 4px 12px;
+      border-radius: var(--radius-sm);
+      background: var(--forest-subtle);
+      border: 1px solid var(--forest-border);
+      color: var(--forest);
+      font-size: 12px;
+      font-weight: 600;
+      font-family: var(--font-mono);
+      margin-bottom: 20px;
+    }
+
+    .hero h1 {
+      font-size: 44px;
+      line-height: 1.15;
+      font-weight: 700;
+      letter-spacing: -0.035em;
+      max-width: 820px;
+      margin: 0 auto 18px;
+      color: var(--text);
+    }
+
+    .hero h1 span {
+      color: var(--forest);
+    }
+
+    .hero-desc {
+      font-size: 17px;
+      line-height: 1.6;
+      color: var(--text-muted);
+      max-width: 660px;
+      margin: 0 auto 32px;
+    }
+
+    .hero-cta-group {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      margin-bottom: 48px;
+      flex-wrap: wrap;
+    }
+
+    .btn-primary {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 20px;
+      border-radius: var(--radius-sm);
+      background: var(--forest);
+      color: #ffffff !important;
+      font-size: 14px;
+      font-weight: 600;
+      border: 1px solid var(--forest);
+      box-shadow: var(--shadow-sm);
+      transition: background 0.15s, border-color 0.15s;
+    }
+
+    .btn-primary:hover {
+      background: var(--forest-hover);
+      border-color: var(--forest-hover);
+    }
+
+    .command-box {
+      display: inline-flex;
+      align-items: center;
+      gap: 12px;
+      padding: 9px 16px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      font-family: var(--font-mono);
+      font-size: 13px;
+      color: var(--text);
+      box-shadow: var(--shadow-sm);
+    }
+
+    .command-box code {
+      color: var(--forest);
+      font-weight: 500;
+    }
+
+    .copy-btn {
+      background: var(--bg-subtle);
+      border: 1px solid var(--border);
+      color: var(--text-muted);
+      cursor: pointer;
+      font-size: 11px;
+      font-family: var(--font-sans);
+      font-weight: 600;
+      padding: 3px 8px;
+      border-radius: var(--radius-xs);
+      transition: all 0.15s;
+    }
+
+    .copy-btn:hover {
+      color: var(--text);
+      border-color: var(--border-focus);
+    }
+
+    /* -------------------------------------------------------------------------
+       BEFORE / AFTER TRANSFORMATION SECTION
+       ------------------------------------------------------------------------- */
+    .showcase-section {
+      padding: 20px 0 60px;
+    }
+
+    .app-canvas {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      box-shadow: var(--shadow-canvas);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .app-topbar {
+      height: 46px;
+      background: var(--surface-inset);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 16px;
+    }
+
+    .window-breadcrumbs {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    .window-dots {
+      display: flex;
+      gap: 6px;
+      margin-right: 6px;
+    }
+
+    .win-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: var(--border);
+    }
+
+    .view-segmented-control {
+      display: inline-flex;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 2px;
+      gap: 2px;
+    }
+
+    .seg-btn {
+      padding: 4px 12px;
+      border-radius: var(--radius-xs);
+      font-size: 12px;
+      font-weight: 600;
+      border: none;
+      background: transparent;
+      color: var(--text-muted);
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+
+    .seg-btn.active {
+      background: var(--surface);
+      color: var(--text);
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+    }
+
+    /* Slider Bar Control */
+    .slider-control-bar {
+      padding: 12px 20px;
+      background: var(--bg-subtle);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      font-size: 12.5px;
+    }
+
+    .slider-label {
+      color: var(--text-muted);
+      font-weight: 500;
+      white-space: nowrap;
+    }
+
+    .slider-track-wrap {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .transform-slider {
+      flex: 1;
+      height: 4px;
+      background: var(--border);
+      border-radius: var(--radius-full);
+      outline: none;
+      -webkit-appearance: none;
+      appearance: none;
+      cursor: pointer;
+    }
+
+    .transform-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: var(--forest);
+      border: 2px solid var(--surface);
+      box-shadow: var(--shadow-sm);
+      cursor: ew-resize;
+    }
+
+    .transform-slider::-moz-range-thumb {
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: var(--forest);
+      border: 2px solid var(--surface);
+      box-shadow: var(--shadow-sm);
+      cursor: ew-resize;
+    }
+
+    .status-badge {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: var(--radius-xs);
+      background: var(--forest-subtle);
+      border: 1px solid var(--forest-border);
+      color: var(--forest);
+      white-space: nowrap;
+    }
+
+    .status-badge.amber {
+      background: var(--amber-subtle);
+      border-color: var(--amber-border);
+      color: var(--amber);
+    }
+
+    /* App Workspace */
+    .app-body {
+      padding: 16px 20px 24px;
+      display: grid;
+      grid-template-columns: 240px 1fr;
+      gap: 20px;
+      min-height: 380px;
+    }
+
+    .app-sidebar {
+      background: var(--surface-inset);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-sm);
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .sidebar-heading {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-dim);
+      padding: 4px 8px 8px;
+    }
+
+    .folder-btn {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 7px 10px;
+      border-radius: var(--radius-xs);
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--text-muted);
+      border: none;
+      background: transparent;
+      width: 100%;
+      text-align: left;
+      cursor: pointer;
+      transition: background 0.15s, color 0.15s;
+    }
+
+    .folder-btn:hover {
+      background: var(--bg);
+      color: var(--text);
+    }
+
+    .folder-btn.active {
+      background: var(--surface);
+      color: var(--text);
+      font-weight: 600;
+      border: 1px solid var(--border);
+    }
+
+    .folder-count {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--text-dim);
+    }
+
+    .app-content-panel {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      overflow-y: auto;
+    }
+
+    .file-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 14px;
+      background: var(--surface-inset);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-xs);
+      font-size: 13px;
+      transition: border-color 0.15s, background 0.15s;
+    }
+
+    .file-row:hover {
+      border-color: var(--border);
+      background: var(--surface);
+    }
+
+    .file-info {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .ext-tag {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 6px;
+      border-radius: var(--radius-xs);
+      background: var(--border);
+      color: var(--text);
+    }
+
+    .file-name {
+      font-weight: 500;
+      color: var(--text);
+    }
+
+    .dest-pill {
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      color: var(--forest);
+      background: var(--forest-subtle);
+      border: 1px solid var(--forest-border);
+      padding: 2px 8px;
+      border-radius: var(--radius-xs);
+    }
+
+    .chaotic-pill {
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      color: var(--text-dim);
+    }
+
+    /* -------------------------------------------------------------------------
+       FEATURES / CAPABILITIES GRID
+       ------------------------------------------------------------------------- */
+    .section {
+      padding: 72px 0;
+      border-top: 1px solid var(--border);
+    }
+
+    .section-eyebrow {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--forest);
+      margin-bottom: 8px;
+      text-align: center;
+      font-family: var(--font-mono);
+    }
+
+    .section-title {
+      font-size: 30px;
+      font-weight: 700;
+      letter-spacing: -0.025em;
+      text-align: center;
+      margin-bottom: 12px;
+      color: var(--text);
+    }
+
+    .section-desc {
+      font-size: 16px;
+      color: var(--text-muted);
+      text-align: center;
+      max-width: 620px;
+      margin: 0 auto 44px;
+    }
+
+    .feature-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 20px;
+    }
+
+    .feature-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 24px;
+      box-shadow: var(--shadow-sm);
+      text-align: left;
+    }
+
+    .feature-card h3 {
+      font-size: 16px;
+      font-weight: 600;
+      margin-bottom: 8px;
+      color: var(--text);
+    }
+
+    .feature-card p {
+      font-size: 13.5px;
+      color: var(--text-muted);
+      line-height: 1.55;
+    }
+
+    .feature-meta {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--forest);
+      margin-top: 12px;
+      display: block;
+    }
+
+    /* -------------------------------------------------------------------------
+       INTERACTIVE RULE EVALUATOR SECTION
+       ------------------------------------------------------------------------- */
+    .evaluator-box {
+      max-width: 760px;
+      margin: 0 auto;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 28px;
+      box-shadow: var(--shadow-sm);
+    }
+
+    .eval-input-bar {
+      display: flex;
+      gap: 10px;
+      margin-bottom: 16px;
+    }
+
+    .eval-input {
+      flex: 1;
+      height: 42px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-xs);
+      padding: 0 14px;
+      font-family: var(--font-mono);
+      font-size: 13.5px;
+      color: var(--text);
+      transition: border-color 0.15s;
+    }
+
+    .eval-input:focus {
+      outline: none;
+      border-color: var(--border-focus);
+    }
+
+    .btn-eval {
+      padding: 0 18px;
+      height: 42px;
+      border-radius: var(--radius-xs);
+      background: var(--forest);
+      color: #fff;
+      font-weight: 600;
+      font-size: 13.5px;
+      border: none;
+      cursor: pointer;
+      transition: background 0.15s;
+    }
+
+    .btn-eval:hover {
+      background: var(--forest-hover);
+    }
+
+    .eval-result-card {
+      background: var(--surface-inset);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-xs);
+      padding: 16px;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      font-size: 13px;
+      font-family: var(--font-mono);
+    }
+
+    .eval-col-label {
+      font-size: 11px;
+      color: var(--text-dim);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      margin-bottom: 4px;
+    }
+
+    .eval-val {
+      font-weight: 600;
+      color: var(--text);
+    }
+
+    .eval-val.highlight {
+      color: var(--forest);
+    }
+
+    /* -------------------------------------------------------------------------
+       FORMAT MATRIX
+       ------------------------------------------------------------------------- */
+    .format-grid {
+      display: grid;
+      grid-template-columns: repeat(6, 1fr);
+      gap: 12px;
+      max-width: 900px;
+      margin: 0 auto 24px;
+    }
+
+    .format-cell {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-xs);
+      padding: 14px 10px;
+      text-align: center;
+      transition: border-color 0.15s;
+    }
+
+    .format-cell:hover {
+      border-color: var(--border-focus);
+    }
+
+    .format-ext {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--text);
+      margin-bottom: 4px;
+    }
+
+    .format-dest {
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+
+    /* -------------------------------------------------------------------------
+       CLI WORKFLOW / QUICKSTART
+       ------------------------------------------------------------------------- */
+    .quickstart-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 20px;
+      text-align: left;
+    }
+
+    .step-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+
+    .step-num {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--forest);
+      background: var(--forest-subtle);
+      border: 1px solid var(--forest-border);
+      padding: 2px 6px;
+      border-radius: var(--radius-xs);
+      display: inline-block;
+      width: fit-content;
+      margin-bottom: 12px;
+    }
+
+    .step-card h4 {
+      font-size: 15px;
+      font-weight: 600;
+      margin-bottom: 6px;
+    }
+
+    .step-card p {
+      font-size: 13px;
+      color: var(--text-muted);
+      margin-bottom: 16px;
+      line-height: 1.5;
+    }
+
+    .step-code {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-xs);
+      padding: 8px 10px;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--text);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .step-code code {
+      overflow-x: auto;
+      white-space: nowrap;
+    }
+
+    /* -------------------------------------------------------------------------
+       FOOTER
+       ------------------------------------------------------------------------- */
+    footer {
+      padding: 40px 0;
+      border-top: 1px solid var(--border);
+      background: var(--surface);
+      font-size: 13px;
+      color: var(--text-muted);
+      margin-top: auto;
+    }
+
+    .footer-inner {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 16px;
+    }
+
+    .footer-links {
+      display: flex;
+      gap: 20px;
+    }
+
+    .footer-links a:hover {
+      color: var(--text);
+    }
+
+    /* -------------------------------------------------------------------------
+       RESPONSIVE ADAPTATIONS
+       ------------------------------------------------------------------------- */
+    @media (max-width: 900px) {
+      .feature-grid, .quickstart-grid {
+        grid-template-columns: 1fr;
+      }
+      .format-grid {
+        grid-template-columns: repeat(3, 1fr);
+      }
+      .app-body {
+        grid-template-columns: 1fr;
+      }
+      .hero h1 {
+        font-size: 36px;
+      }
+    }
+
+    @media (max-width: 640px) {
+      .nav-links {
+        display: none;
+      }
+      .hero-cta-group {
+        flex-direction: column;
+      }
+      .command-box {
+        width: 100%;
+        justify-content: space-between;
+      }
+      .format-grid {
+        grid-template-columns: repeat(2, 1fr);
+      }
+      .eval-result-card {
+        grid-template-columns: 1fr;
+      }
+      .eval-input-bar {
+        flex-direction: column;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Top Navigation Frame -->
+  <header>
+    <div class="container nav-inner">
+      <div class="brand">
+        <img src="favicon.svg" alt="Laya" class="brand-icon">
+        <span>Laya</span>
+        <span class="brand-tag">v0.1.0</span>
+      </div>
+
+      <nav class="nav-links">
+        <a href="#transformation">Transformation</a>
+        <a href="#architecture">Architecture</a>
+        <a href="#rules">Rule Inspector</a>
+        <a href="#formats">Taxonomy</a>
+        <a href="#quickstart">Quickstart</a>
+      </nav>
+
+      <div class="nav-actions">
+        <button class="theme-toggle" id="themeToggle" aria-label="Toggle light and dark theme" onclick="toggleTheme()">
+          <svg id="moonIcon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+          </svg>
+          <svg id="sunIcon" style="display:none;" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="5"></circle>
+            <line x1="12" y1="1" x2="12" y2="3"></line>
+            <line x1="12" y1="21" x2="12" y2="23"></line>
+            <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+            <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+            <line x1="1" y1="12" x2="3" y2="12"></line>
+            <line x1="21" y1="12" x2="23" y2="12"></line>
+            <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+            <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+          </svg>
+        </button>
+
+        <a href="https://github.com/whysooraj/laya-file-organizer" target="_blank" rel="noopener" class="btn-nav">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z"/>
+          </svg>
+          GitHub
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <!-- Hero Section -->
+  <section class="hero">
+    <div class="container">
+      <div class="hero-meta-badge">
+        <span>Deterministic Rule Engine</span>
+        <span>&bull;</span>
+        <span>Sub-35ms Execution</span>
+      </div>
+
+      <h1>Desktop file organization,<br><span>deterministic and transaction-safe.</span></h1>
+      <p class="hero-desc">
+        Laya audits and organizes cluttered directories via exact extension matching and keyword heuristics. Features dry-run simulations, collision avoidance, and one-step transaction rollback.
+      </p>
+
+      <div class="hero-cta-group">
+        <a href="#quickstart" class="btn-primary">
+          Quickstart Guide
+        </a>
+        <div class="command-box">
+          <span>Simulation:</span>
+          <code>laya organize ~/Downloads --dry-run</code>
+          <button class="copy-btn" onclick="copyCliCommand(this, 'laya organize ~/Downloads --dry-run')">Copy</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Interactive Before/After Transformation Section -->
+  <section class="showcase-section" id="transformation">
+    <div class="container">
+      <div class="app-canvas">
+        <div class="app-topbar">
+          <div class="window-breadcrumbs">
+            <div class="window-dots">
+              <span class="win-dot"></span>
+              <span class="win-dot"></span>
+              <span class="win-dot"></span>
+            </div>
+            <span id="canvasPathLabel">~/Downloads (Simulation: Raw Root)</span>
+          </div>
+
+          <div class="view-segmented-control">
+            <button class="seg-btn" id="btnModeBefore" onclick="switchMode('before')">Chaotic</button>
+            <button class="seg-btn active" id="btnModeAfter" onclick="switchMode('after')">Organized</button>
+          </div>
+        </div>
+
+        <!-- Transformation Step Slider -->
+        <div class="slider-control-bar">
+          <span class="slider-label">Organization Progress:</span>
+          <div class="slider-track-wrap">
+            <input type="range" min="0" max="100" value="100" class="transform-slider" id="transformSlider" oninput="onSliderChange(this.value)">
+          </div>
+          <span class="status-badge" id="sliderStatusBadge">100% Sorted</span>
+        </div>
+
+        <div class="app-body">
+          <!-- Sidebar Taxonomy -->
+          <div class="app-sidebar">
+            <div class="sidebar-heading">Destination Hierarchy</div>
+            <button class="folder-btn active" onclick="filterCategory('all', this)">
+              <span>All Items</span>
+              <span class="folder-count" id="badgeAll">8</span>
+            </button>
+            <button class="folder-btn" onclick="filterCategory('Documents', this)">
+              <span>Documents/</span>
+              <span class="folder-count">3</span>
+            </button>
+            <button class="folder-btn" onclick="filterCategory('Media', this)">
+              <span>Media/</span>
+              <span class="folder-count">2</span>
+            </button>
+            <button class="folder-btn" onclick="filterCategory('Installers', this)">
+              <span>Installers/</span>
+              <span class="folder-count">1</span>
+            </button>
+            <button class="folder-btn" onclick="filterCategory('Archives', this)">
+              <span>Archives/</span>
+              <span class="folder-count">1</span>
+            </button>
+            <button class="folder-btn" onclick="filterCategory('Code', this)">
+              <span>Code/</span>
+              <span class="folder-count">1</span>
+            </button>
+          </div>
+
+          <!-- File List -->
+          <div class="app-content-panel" id="fileListPanel">
+            <!-- Dynamically populated -->
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Technical Capabilities (Honest Python CLI architecture) -->
+  <section class="section" id="architecture">
+    <div class="container">
+      <div class="section-eyebrow">Architecture & Safety</div>
+      <h2 class="section-title">Engineered for disk integrity</h2>
+      <p class="section-desc">No network calls, no black-box cloud dependencies, and zero speculative risk to your local files.</p>
+
+      <div class="feature-grid">
+        <div class="feature-card">
+          <h3>Dry-Run Preview Simulation</h3>
+          <p>Every operation can be previewed without touching disk state. Displays complete source-to-destination plans with confidence scores before any file is moved.</p>
+          <span class="feature-meta">--dry-run / tabular confirmation</span>
+        </div>
+
+        <div class="feature-card">
+          <h3>Atomic Rollback Transactions</h3>
+          <p>All executed operations log a reversible JSON batch manifest. Roll back any organization run instantly to restore files to their exact previous paths.</p>
+          <span class="feature-meta">laya undo [--batch-id ID]</span>
+        </div>
+
+        <div class="feature-card">
+          <h3>SHA-256 Collision Guard</h3>
+          <p>Duplicate filenames never overwrite existing disk files. Laya inspects file sizes and SHA-256 content hashes, appending incremental counter indices if names collide.</p>
+          <span class="feature-meta">laya duplicates / hash check</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Interactive Rule Evaluator -->
+  <section class="section" id="rules">
+    <div class="container">
+      <div class="section-eyebrow">Deterministic Classifier</div>
+      <h2 class="section-title">Test the classification engine</h2>
+      <p class="section-desc">Laya pairs file extensions with contextual filename heuristics to resolve destination directories.</p>
+
+      <div class="evaluator-box">
+        <div class="eval-input-bar">
+          <input type="text" id="evalInput" class="eval-input" value="q3_corporate_tax_statement_2024.pdf" placeholder="e.g. wireframe_export.png, install_docker.dmg">
+          <button class="btn-eval" onclick="runRuleEvaluation()">Test Route</button>
+        </div>
+
+        <div class="eval-result-card" id="evalOutput">
+          <div>
+            <div class="eval-col-label">Destination Folder</div>
+            <div class="eval-val highlight" id="evalFolder">Documents/Financial/</div>
+          </div>
+          <div>
+            <div class="eval-col-label">Matched Heuristic</div>
+            <div class="eval-val" id="evalRule">PDF + 'tax' / 'statement' keyword</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Format Support Matrix -->
+  <section class="section" id="formats">
+    <div class="container">
+      <div class="section-eyebrow">Supported Extensions</div>
+      <h2 class="section-title">Built-in taxonomy mapping</h2>
+      <p class="section-desc">Configurable category hierarchies for code repositories, media assets, documents, and system packages.</p>
+
+      <div class="format-grid">
+        <div class="format-cell">
+          <div class="format-ext">.PDF / .DOCX</div>
+          <div class="format-dest">Documents/</div>
+        </div>
+        <div class="format-cell">
+          <div class="format-ext">.PNG / .SVG</div>
+          <div class="format-dest">Media/Images/</div>
+        </div>
+        <div class="format-cell">
+          <div class="format-ext">.PY / .RS / .TS</div>
+          <div class="format-dest">Code/</div>
+        </div>
+        <div class="format-cell">
+          <div class="format-ext">.ZIP / .TAR.GZ</div>
+          <div class="format-dest">Archives/</div>
+        </div>
+        <div class="format-cell">
+          <div class="format-ext">.DMG / .DEB</div>
+          <div class="format-dest">Installers/</div>
+        </div>
+        <div class="format-cell">
+          <div class="format-ext">.CSV / .XLSX</div>
+          <div class="format-dest">Documents/Data/</div>
+        </div>
+      </div>
+
+      <div style="text-align: center; font-size: 13px; color: var(--text-muted); font-family: var(--font-mono);">
+        Configure naming strategy: <code>laya config --set-naming nested|default|short</code>
+      </div>
+    </div>
+  </section>
+
+  <!-- Quickstart -->
+  <section class="section" id="quickstart">
+    <div class="container">
+      <div class="section-eyebrow">Terminal Setup</div>
+      <h2 class="section-title">Command-line quickstart</h2>
+      <p class="section-desc">Runs with standard Python 3.9+ without external daemon dependencies.</p>
+
+      <div class="quickstart-grid">
+        <div class="step-card">
+          <div>
+            <span class="step-num">Step 1</span>
+            <h4>Scan directory</h4>
+            <p>Inspect existing directory composition, file sizes, and top extension breakdowns.</p>
+          </div>
+          <div class="step-code">
+            <code>laya scan ~/Downloads</code>
+            <button class="copy-btn" onclick="copyCliCommand(this, 'laya scan ~/Downloads')">Copy</button>
+          </div>
+        </div>
+
+        <div class="step-card">
+          <div>
+            <span class="step-num">Step 2</span>
+            <h4>Simulate organization</h4>
+            <p>Run safe dry-run preview to verify category mapping and collision checks.</p>
+          </div>
+          <div class="step-code">
+            <code>laya organize ~/Downloads --dry-run</code>
+            <button class="copy-btn" onclick="copyCliCommand(this, 'laya organize ~/Downloads --dry-run')">Copy</button>
+          </div>
+        </div>
+
+        <div class="step-card">
+          <div>
+            <span class="step-num">Step 3</span>
+            <h4>Apply with rollback</h4>
+            <p>Organize files with automatic rollback transaction logging.</p>
+          </div>
+          <div class="step-code">
+            <code>laya organize ~/Downloads --apply</code>
+            <button class="copy-btn" onclick="copyCliCommand(this, 'laya organize ~/Downloads --apply')">Copy</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Footer -->
+  <footer>
+    <div class="container footer-inner">
+      <div>Laya File Organizer &bull; Open-source CLI utility &bull; MIT License</div>
+      <div class="footer-links">
+        <a href="https://github.com/whysooraj/laya-file-organizer" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://github.com/whysooraj/laya-file-organizer/blob/master/LICENSE" target="_blank" rel="noopener">License</a>
+        <a href="#transformation">Transformation</a>
+        <a href="#quickstart">CLI Reference</a>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    /* Theme Management */
+    function initTheme() {
+      const saved = localStorage.getItem('laya-theme');
+      if (saved) {
+        document.documentElement.setAttribute('data-theme', saved);
+      } else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+        document.documentElement.setAttribute('data-theme', 'dark');
+      }
+      updateThemeIcons();
+    }
+
+    function toggleTheme() {
+      const current = document.documentElement.getAttribute('data-theme') || 'light';
+      const target = current === 'light' ? 'dark' : 'light';
+      document.documentElement.setAttribute('data-theme', target);
+      localStorage.setItem('laya-theme', target);
+      updateThemeIcons();
+    }
+
+    function updateThemeIcons() {
+      const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+      document.getElementById('moonIcon').style.display = isDark ? 'none' : 'block';
+      document.getElementById('sunIcon').style.display = isDark ? 'block' : 'none';
+    }
+
+    initTheme();
+
+    /* Dataset */
+    const sampleFiles = [
+      { name: 'q3_earnings_statement.pdf', ext: 'pdf', cat: 'Documents', dest: 'Documents/Financial/' },
+      { name: 'vendor_agreement_signed.pdf', ext: 'pdf', cat: 'Documents', dest: 'Documents/Legal/' },
+      { name: 'terminal_mockup_v2.png', ext: 'png', cat: 'Media', dest: 'Media/Screenshots/' },
+      { name: 'screencast_demo.mp4', ext: 'mp4', cat: 'Media', dest: 'Media/Video/' },
+      { name: 'DockerDesktop_v4.dmg', ext: 'dmg', cat: 'Installers', dest: 'Installers/' },
+      { name: 'backup_repo_oct24.tar.gz', ext: 'tar.gz', cat: 'Archives', dest: 'Archives/' },
+      { name: 'monthly_balance_sheet.xlsx', ext: 'xlsx', cat: 'Documents', dest: 'Documents/Financial/' },
+      { name: 'main_benchmark.py', ext: 'py', cat: 'Code', dest: 'Code/' }
+    ];
+
+    let currentFilter = 'all';
+    let currentPercentage = 100;
+
+    function renderFiles() {
+      const panel = document.getElementById('fileListPanel');
+      panel.innerHTML = '';
+
+      const items = currentFilter === 'all' ? sampleFiles : sampleFiles.filter(f => f.cat === currentFilter);
+      const organizedCount = Math.round((currentPercentage / 100) * items.length);
+
+      items.forEach((item, index) => {
+        const isOrganized = index < organizedCount;
+        const row = document.createElement('div');
+        row.className = 'file-row';
+
+        const info = document.createElement('div');
+        info.className = 'file-info';
+
+        const ext = document.createElement('span');
+        ext.className = 'ext-tag';
+        ext.innerText = item.ext.toUpperCase();
+
+        const name = document.createElement('span');
+        name.className = 'file-name';
+        name.innerText = item.name;
+
+        info.appendChild(ext);
+        info.appendChild(name);
+
+        const status = document.createElement('span');
+        if (isOrganized) {
+          status.className = 'dest-pill';
+          status.innerText = `\u2192 ${item.dest}`;
+        } else {
+          status.className = 'chaotic-pill';
+          status.innerText = 'Root ~/Downloads';
+        }
+
+        row.appendChild(info);
+        row.appendChild(status);
+        panel.appendChild(row);
+      });
+    }
+
+    function switchMode(mode) {
+      const slider = document.getElementById('transformSlider');
+      const btnBefore = document.getElementById('btnModeBefore');
+      const btnAfter = document.getElementById('btnModeAfter');
+
+      if (mode === 'before') {
+        slider.value = 0;
+        btnBefore.classList.add('active');
+        btnAfter.classList.remove('active');
+        onSliderChange(0);
+      } else {
+        slider.value = 100;
+        btnAfter.classList.add('active');
+        btnBefore.classList.remove('active');
+        onSliderChange(100);
+      }
+    }
+
+    function onSliderChange(val) {
+      currentPercentage = parseInt(val, 10);
+      const statusBadge = document.getElementById('sliderStatusBadge');
+      const pathLabel = document.getElementById('canvasPathLabel');
+      const btnBefore = document.getElementById('btnModeBefore');
+      const btnAfter = document.getElementById('btnModeAfter');
+
+      if (currentPercentage === 0) {
+        statusBadge.innerText = '0% Sorted (Raw Root)';
+        statusBadge.className = 'status-badge amber';
+        pathLabel.innerText = '~/Downloads (Raw Root)';
+        btnBefore.classList.add('active');
+        btnAfter.classList.remove('active');
+      } else if (currentPercentage === 100) {
+        statusBadge.innerText = '100% Sorted';
+        statusBadge.className = 'status-badge';
+        pathLabel.innerText = '~/Downloads (Organized View)';
+        btnAfter.classList.add('active');
+        btnBefore.classList.remove('active');
+      } else {
+        statusBadge.innerText = `${currentPercentage}% Transformed`;
+        statusBadge.className = 'status-badge';
+        pathLabel.innerText = `~/Downloads (Simulation: ${currentPercentage}%)`;
+        btnBefore.classList.remove('active');
+        btnAfter.classList.remove('active');
+      }
+
+      renderFiles();
+    }
+
+    function filterCategory(cat, btn) {
+      document.querySelectorAll('.folder-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      currentFilter = cat;
+      renderFiles();
+    }
+
+    function runRuleEvaluation() {
+      const input = document.getElementById('evalInput').value.trim().toLowerCase();
+      let target = 'Other / Unsorted /';
+      let rule = 'Fallback Default';
+
+      if (input.endsWith('.pdf') || input.endsWith('.docx') || input.endsWith('.xlsx')) {
+        if (input.includes('tax') || input.includes('invoice') || input.includes('statement') || input.includes('receipt')) {
+          target = 'Documents/Financial/';
+          rule = "Document Extension + 'financial' keyword heuristic";
+        } else if (input.includes('agreement') || input.includes('contract') || input.includes('nda')) {
+          target = 'Documents/Legal/';
+          rule = "Document Extension + 'legal' keyword heuristic";
+        } else {
+          target = 'Documents/';
+          rule = 'Standard Document Extension Rule';
+        }
+      } else if (input.endsWith('.png') || input.endsWith('.jpg') || input.endsWith('.webp') || input.endsWith('.svg')) {
+        if (input.includes('screen') || input.includes('capture') || input.includes('shot')) {
+          target = 'Media/Screenshots/';
+          rule = "Image Extension + 'screenshot' prefix match";
+        } else {
+          target = 'Media/Images/';
+          rule = 'Standard Image Extension Rule';
+        }
+      } else if (input.endsWith('.dmg') || input.endsWith('.pkg') || input.endsWith('.deb')) {
+        target = 'Installers/';
+        rule = 'Package / Installer Extension Rule';
+      } else if (input.endsWith('.zip') || input.endsWith('.tar.gz') || input.endsWith('.tar')) {
+        target = 'Archives/';
+        rule = 'Archive Extension Rule';
+      } else if (input.endsWith('.py') || input.endsWith('.rs') || input.endsWith('.ts') || input.endsWith('.js')) {
+        target = 'Code/';
+        rule = 'Source Code Extension Rule';
+      }
+
+      document.getElementById('evalFolder').innerText = target;
+      document.getElementById('evalRule').innerText = rule;
+    }
+
+    function copyCliCommand(btn, text) {
+      navigator.clipboard.writeText(text);
+      const original = btn.innerText;
+      btn.innerText = 'Copied!';
+      setTimeout(() => {
+        btn.innerText = original;
+      }, 1800);
+    }
+
+    /* Initial Render */
+    renderFiles();
+  </script>
+</body>
+</html>

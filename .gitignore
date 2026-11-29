@@ -17,3 +17,4 @@ Other/
 dist/
 build/
 .ds_store
+.wrangler/
