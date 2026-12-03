@@ -513,12 +513,12 @@ def _same_symlink_target(
     if dst_target in (src_target, orig_target):
         return True
     try:
-        src_canon = os.path.abspath(src_path.parent / src_target) if not os.path.isabs(src_target) else os.path.abspath(src_target)
-        dst_canon = os.path.abspath(dst_path.parent / dst_target) if not os.path.isabs(dst_target) else os.path.abspath(dst_target)
+        src_canon = os.path.realpath(src_path.parent / src_target) if not os.path.isabs(src_target) else os.path.realpath(src_target)
+        dst_canon = os.path.realpath(dst_path.parent / dst_target) if not os.path.isabs(dst_target) else os.path.realpath(dst_target)
         if src_canon == dst_canon:
             return True
         if orig_target:
-            orig_canon = os.path.abspath(src_path.parent / orig_target) if not os.path.isabs(orig_target) else os.path.abspath(orig_target)
+            orig_canon = os.path.realpath(src_path.parent / orig_target) if not os.path.isabs(orig_target) else os.path.realpath(orig_target)
             if dst_canon == orig_canon:
                 return True
     except OSError:
