@@ -20,6 +20,7 @@ import sys
 import tempfile
 import threading
 import time
+import uuid
 from collections.abc import Generator
 from dataclasses import dataclass
 from pathlib import Path
@@ -439,6 +440,20 @@ def save_config(config: dict[str, Any]) -> None:
     atomic_write_json(CONFIG_FILE, config)
 
 
+def _new_batch_id() -> str:
+    return f"{datetime.datetime.now().strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:6]}"
+
+
+def _quarantine_corrupt_history(path: Path) -> Path | None:
+    try:
+        backup = path.with_name(f"{path.name}.corrupted.{int(time.time())}.{uuid.uuid4().hex[:6]}")
+        os.replace(path, backup)
+        print(f"Warning: corrupt history journal quarantined to {backup}", file=sys.stderr)
+        return backup
+    except OSError:
+        return None
+
+
 def load_history(history_file: Path | None = None) -> list[dict[str, Any]]:
     """Loads move journal history from history.json with advisory locking."""
     target_history = history_file or HISTORY_FILE
@@ -449,17 +464,28 @@ def load_history(history_file: Path | None = None) -> list[dict[str, Any]]:
         try:
             with open(target_history, "r", encoding="utf-8") as f:
                 data = json.load(f)
-                return data.get("batches", [])
-        except (OSError, json.JSONDecodeError, ValueError, KeyError):
+        except (json.JSONDecodeError, ValueError):
+            _quarantine_corrupt_history(target_history)
             return []
+        except OSError:
+            return []
+        if not isinstance(data, dict) or not isinstance(data.get("batches", []), list):
+            _quarantine_corrupt_history(target_history)
+            return []
+        return data.get("batches", [])
 
 
 def save_history(batches: list[dict[str, Any]], history_file: Path | None = None) -> None:
     """Saves move journal history atomically with advisory locking."""
     target_history = history_file or HISTORY_FILE
     lock_file = target_history.with_suffix(".lock")
+    pending_statuses = ("in_progress", "interrupted", "partial_rollback")
     with file_lock(lock_file):
-        atomic_write_json(target_history, {"batches": batches[-50:]})
+        resolved = [b for b in batches if b.get("status") not in pending_statuses]
+        if len(resolved) > 50:
+            keep_resolved = {id(b) for b in resolved[-50:]}
+            batches = [b for b in batches if b.get("status") in pending_statuses or id(b) in keep_resolved]
+        atomic_write_json(target_history, {"batches": batches})
 
 
 def record_batch_moves(
@@ -660,6 +686,12 @@ def inspect_pending_transactions(history_file: Path | None = None) -> list[dict[
 
 def resume_interrupted_batch(batch_id: str, history_file: Path | None = None) -> bool:
     """Safely resumes an interrupted batch by completing unmoved files with intent journaling."""
+    target_history = history_file or HISTORY_FILE
+    with file_lock(target_history.with_suffix(".lock")):
+        return _resume_interrupted_batch_locked(batch_id, history_file=history_file)
+
+
+def _resume_interrupted_batch_locked(batch_id: str, history_file: Path | None = None) -> bool:
     batches = load_history(history_file=history_file)
     target_batch = None
     for b in batches:
@@ -788,15 +820,17 @@ def resume_interrupted_batch(batch_id: str, history_file: Path | None = None) ->
 
 def dismiss_interrupted_batch(batch_id: str, history_file: Path | None = None) -> bool:
     """Marks an interrupted batch as dismissed so it stops prompting for recovery."""
-    batches = load_history(history_file=history_file)
-    for b in batches:
-        if b.get("batch_id") == batch_id:
-            b["status"] = "dismissed"
-            save_history(batches, history_file=history_file)
-            print(f"Batch {batch_id} marked as dismissed.")
-            return True
-    print(f"Error: Batch '{batch_id}' not found.")
-    return False
+    target_history = history_file or HISTORY_FILE
+    with file_lock(target_history.with_suffix(".lock")):
+        batches = load_history(history_file=history_file)
+        for b in batches:
+            if b.get("batch_id") == batch_id:
+                b["status"] = "dismissed"
+                save_history(batches, history_file=history_file)
+                print(f"Batch {batch_id} marked as dismissed.")
+                return True
+        print(f"Error: Batch '{batch_id}' not found.")
+        return False
 
 
 def run_startup_recovery(history_file: Path | None = None) -> None:
@@ -905,6 +939,15 @@ def rollback_last_batch(
     - Retains failed and unresolved entries in the journal
     - Only removes the batch when 100% of moves are confirmed restored
     """
+    target_history = history_file or HISTORY_FILE
+    with file_lock(target_history.with_suffix(".lock")):
+        return _rollback_last_batch_locked(batch_id=batch_id, history_file=history_file)
+
+
+def _rollback_last_batch_locked(
+    batch_id: str | None = None,
+    history_file: Path | None = None
+) -> bool:
     batches = load_history(history_file=history_file)
     if not batches:
         print("No organization history found to roll back.")
@@ -1461,7 +1504,7 @@ def execute_plan(
 ) -> list[dict[str, Any]]:
     """Executes approved PlannedMoves safely with per-file intent journaling and crash-safe rollback."""
     if batch_id is None:
-        batch_id = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+        batch_id = _new_batch_id()
 
     # Map source paths to planned/actual destinations for robust symlink resolution
     # Use abspath (not resolve()) to avoid prematurely dereferencing symlinks
@@ -2113,7 +2156,7 @@ def organize_directory(
                 print("\nNote: Simulation only, no files moved. Pass --apply to execute.")
         return dry_result
 
-    batch_id = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+    batch_id = _new_batch_id()
     if not json_output:
         print(f"\nEngine: {engine_type.upper()} | Target: {target_path} | Files: {len(planned_moves)}")
         print("[MODE: LIVE SORT - Changes tracked for undo/rollback]\n")
